@@ -76,6 +76,13 @@ class TestArmanProCore(unittest.TestCase):
     def test_background_asset_exists(self) -> None:
         self.assertTrue(BG_IMAGE_PATH.is_file(), f"Missing background image: {BG_IMAGE_PATH}")
 
+    def test_logsetup_and_single_instance_imports(self) -> None:
+        from logsetup import setup_logging
+        from single_instance import ensure_single_instance
+
+        self.assertTrue(callable(setup_logging))
+        self.assertTrue(callable(ensure_single_instance))
+
 
 if __name__ == "__main__":
     unittest.main()

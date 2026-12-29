@@ -36,3 +36,6 @@ def setup() -> None:
     threading.excepthook = lambda a: logging.error(
         "Thread crashed", exc_info=(a.exc_type, a.exc_value, a.exc_traceback)
     )
+
+
+setup_logging = setup

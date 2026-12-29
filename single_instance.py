@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 from ctypes import wintypes
 from typing import Callable
 
-_NAME = "Local\\GhodratVPNShowWindow"
+_NAME = "Local\\ArmanProVPNShowWindow"
 _ALREADY_EXISTS = 183
 _INFINITE = 0xFFFFFFFF
 _event = None
@@ -38,3 +39,11 @@ def watch(on_show: Callable[[], None]) -> None:
             on_show()
 
     threading.Thread(target=loop, daemon=True).start()
+
+
+def ensure_single_instance(name: str = _NAME) -> None:
+    """Exit cleanly if another instance is already running."""
+    global _NAME
+    _NAME = f"Local\\{name}" if not name.startswith("Local\\") else name
+    if not claim():
+        sys.exit(0)
