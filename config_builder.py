@@ -60,6 +60,7 @@ def _assemble_config(
             {"protocol": "dns", "action": "hijack-dns"},
             {"port": 53, "action": "hijack-dns"},
         ])
+    rules.append({"ip_cidr": ["::/0"], "action": "reject"})
     rules.append({"inbound": ["probe-in"], "action": "route", "outbound": PROXY_TAG})
     if app_process_names:
         rules.append({"process_name": list(app_process_names), "action": "route", "outbound": "direct"})
@@ -78,7 +79,7 @@ def _assemble_config(
             "type": "tun",
             "tag": "tun-in",
             "interface_name": TUN_NAME,
-            "address": [f"{TUN_V4}/30", f"{TUN_V6}/126"],
+            "address": [f"{TUN_V4}/30"],
             "mtu": TUN_MTU,
             "auto_route": True,
             "strict_route": True,
