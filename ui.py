@@ -8,7 +8,7 @@ from typing import Any
 
 import flet as ft
 
-from config_builder import build_v2ray_config, build_wireguard_config
+from config_builder import PROBE_PORT, PROXY_PORT, build_v2ray_config, build_wireguard_config
 from engine import EngineManager, cleanup_orphan_engine, is_admin
 import last_location
 from leak_check import run_leak_and_speed_audit
@@ -351,13 +351,14 @@ def main_ui(page: ft.Page) -> None:
                             endpoint_host=relay_host,
                             endpoint_port=local_port,
                             log_path=str(LOG_PATH),
-                            app_process_names=["ArmanProVPN.exe", "armanpro-core.exe", "sing-box.exe"],
+                            app_process_names=["armanpro-core.exe", "sing-box.exe"],
                             mode=mode,
                             bypass_iran=settings.get("bypass_iran", True),
                             preshared_key=init_res.preshared_key,
                         )
                         engine.start(cfg, mode=mode, set_sys_proxy=(mode == "proxy"))
-                        rep = run_leak_and_speed_audit(use_proxy=(mode == "proxy"), measure_speed=False)
+                        audit_port = PROXY_PORT if mode == "proxy" else PROBE_PORT
+                        rep = run_leak_and_speed_audit(use_proxy=True, proxy_port=audit_port, measure_speed=False)
                         if rep.ipv4:
                             connected_node = node
                             break
@@ -399,7 +400,8 @@ def main_ui(page: ft.Page) -> None:
         page.update()
 
         def _worker():
-            rep = run_leak_and_speed_audit(use_proxy=(engine.running and engine.mode == "proxy"), measure_speed=True)
+            audit_port = PROXY_PORT if engine.mode == "proxy" else PROBE_PORT
+            rep = run_leak_and_speed_audit(use_proxy=engine.running, proxy_port=audit_port, measure_speed=True)
             if rep.error:
                 leak_result_txt.value = f"خطا در تست: {rep.error}"
             else:
@@ -455,7 +457,7 @@ def main_ui(page: ft.Page) -> None:
                 resolved_list = resolve_hosts([host]) if host else []
                 resolved = resolved_list[0] if resolved_list else None
                 cfg = build_v2ray_config(
-                    node, str(LOG_PATH), ["ArmanProVPN.exe", "sing-box.exe"],
+                    node, str(LOG_PATH), ["armanpro-core.exe", "sing-box.exe"],
                     mode=mode, bypass_iran=settings.get("bypass_iran", True), resolved=resolved,
                 )
                 engine.start(cfg, mode=mode, set_sys_proxy=(mode == "proxy"))

@@ -24,18 +24,22 @@ class LeakReport:
         return bool(self.ipv4) and not self.ipv6_leaked and self.dns_secure and not self.error
 
 
-def _opener(use_proxy: bool) -> urllib.request.OpenerDirector:
+def _opener(use_proxy: bool, proxy_port: int = PROXY_PORT) -> urllib.request.OpenerDirector:
     if use_proxy:
-        proxy_url = f"http://127.0.0.1:{PROXY_PORT}"
+        proxy_url = f"http://127.0.0.1:{proxy_port}"
         return urllib.request.build_opener(
             urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
         )
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def run_leak_and_speed_audit(use_proxy: bool = True, measure_speed: bool = True) -> LeakReport:
+def run_leak_and_speed_audit(
+    use_proxy: bool = True,
+    measure_speed: bool = True,
+    proxy_port: int = PROXY_PORT,
+) -> LeakReport:
     """Audit exit IPv4, country, IPv6 leak, DNS security, and download speed."""
-    op = _opener(use_proxy)
+    op = _opener(use_proxy, proxy_port=proxy_port)
     ipv4 = ""
     country = ""
     isp = ""
