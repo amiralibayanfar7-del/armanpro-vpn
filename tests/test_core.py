@@ -83,6 +83,19 @@ class TestArmanProCore(unittest.TestCase):
         self.assertTrue(callable(setup_logging))
         self.assertTrue(callable(ensure_single_instance))
 
+    def test_ui_builds_with_flet(self) -> None:
+        import threading
+        from unittest.mock import MagicMock, patch
+        import main
+        import ui
+
+        self.assertTrue(callable(main.main))
+        page = MagicMock()
+        page.window = MagicMock()
+        with patch.object(threading, "Thread", return_value=MagicMock()):
+            ui.main_ui(page)
+        self.assertTrue(page.add.called)
+
 
 if __name__ == "__main__":
     unittest.main()

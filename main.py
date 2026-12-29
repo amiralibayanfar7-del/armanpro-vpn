@@ -9,7 +9,7 @@ from ui import main_ui
 def main() -> None:
     setup_logging()
     ensure_single_instance("ArmanProVPN_Mutex")
-    ft.app(target=main_ui)
+    ft.run(main_ui)
 
 
 if __name__ == "__main__":

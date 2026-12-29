@@ -100,8 +100,8 @@ def main_ui(page: ft.Page) -> None:
     speed_txt = ft.Text("↓ 0 KB/s   |   ↑ 0 KB/s", size=13, weight=ft.FontWeight.W_500, color=pal.text_primary)
     leak_result_txt = ft.Text("برای اطمینان از صفر بودن نشت IP/DNS دکمه تست را بزنید.", size=12, color=pal.text_secondary)
 
-    connect_btn = ft.ElevatedButton(
-        BTN_CONNECT,
+    connect_btn = ft.Button(
+        content=BTN_CONNECT,
         icon=ft.Icons.BOLT,
         bgcolor=pal.accent,
         color="#04151A",
@@ -109,8 +109,8 @@ def main_ui(page: ft.Page) -> None:
         width=360,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=14)),
     )
-    race_btn = ft.OutlinedButton(BTN_RACE, icon=ft.Icons.SPEED, width=360)
-    leak_btn = ft.OutlinedButton(BTN_LEAK_TEST, icon=ft.Icons.VERIFIED_USER, width=360)
+    race_btn = ft.OutlinedButton(content=BTN_RACE, icon=ft.Icons.SPEED, width=360)
+    leak_btn = ft.OutlinedButton(content=BTN_LEAK_TEST, icon=ft.Icons.VERIFIED_USER, width=360)
 
     nodes_col = ft.Column(spacing=6, scroll=ft.ScrollMode.AUTO, height=210)
     v2_input = ft.TextField(label="لینک‌های V2Ray (vless/vmess/trojan/hy2)", multiline=True, min_lines=3, max_lines=4)
@@ -124,12 +124,12 @@ def main_ui(page: ft.Page) -> None:
         padding=12,
         bgcolor=pal.bg_card_alt,
         border_radius=12,
-        border=ft.border.all(1, pal.border),
+        border=ft.Border.all(1, pal.border),
         content=ft.Column([
             ft.Text("ورود یک‌باره به Windscribe (برای IP ثابت آمریکا)", weight=ft.FontWeight.BOLD, size=13),
             user_field,
             pass_field,
-            ft.ElevatedButton("ورود و ذخیره امن", icon=ft.Icons.LOGIN, on_click=lambda e: _do_login()),
+            ft.Button(content="ورود و ذخیره امن", icon=ft.Icons.LOGIN, on_click=lambda e: _do_login()),
             login_status,
         ], spacing=8),
     )
@@ -216,7 +216,7 @@ def main_ui(page: ft.Page) -> None:
                     padding=10,
                     border_radius=10,
                     bgcolor=pal.accent_glow if is_sel else pal.bg_card_alt,
-                    border=ft.border.all(1, pal.accent if is_sel else pal.border),
+                    border=ft.Border.all(1, pal.accent if is_sel else pal.border),
                     on_click=lambda e, n=node: _select_node(n),
                     content=ft.Row([
                         ft.Text(f"🇺🇸 {node['name']}", size=13, expand=True, color=pal.text_primary),
@@ -259,7 +259,7 @@ def main_ui(page: ft.Page) -> None:
         if not state["us_nodes"]:
             return
         race_btn.disabled = True
-        race_btn.text = "در حال تست سرعت نودهای آمریکا..."
+        race_btn.content = "در حال تست سرعت نودهای آمریکا..."
         page.update()
 
         def _worker():
@@ -273,7 +273,7 @@ def main_ui(page: ft.Page) -> None:
                 state["selected_node"] = state["us_nodes"][0]
                 last_location.save(state["selected_node"].get("country", "US"), int(state["selected_node"].get("dc_id", 0)))
             race_btn.disabled = False
-            race_btn.text = BTN_RACE
+            race_btn.content = BTN_RACE
             _render_us_nodes()
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -286,7 +286,7 @@ def main_ui(page: ft.Page) -> None:
             status_txt.value = STATUS_DISCONNECTED
             status_txt.color = pal.text_secondary
             ip_txt.value = "IP ثابت فعلی: —"
-            connect_btn.text = BTN_CONNECT
+            connect_btn.content = BTN_CONNECT
             connect_btn.bgcolor = pal.accent
             page.update()
             return
@@ -307,7 +307,7 @@ def main_ui(page: ft.Page) -> None:
             return
 
         state["connecting"] = True
-        connect_btn.text = BTN_CONNECTING
+        connect_btn.content = BTN_CONNECTING
         connect_btn.disabled = True
         status_txt.value = "در حال راه‌اندازی تونل ضدنشت و اتصال به IP ثابت آمریکا..."
         status_txt.color = pal.warn
@@ -349,14 +349,14 @@ def main_ui(page: ft.Page) -> None:
                 status_txt.value = f"{STATUS_CONNECTED} ({node['name']})"
                 status_txt.color = pal.accent
                 ip_txt.value = f"IP ثابت آمریکا: {rep.ipv4} ({rep.country})"
-                connect_btn.text = BTN_DISCONNECT
+                connect_btn.content = BTN_DISCONNECT
                 connect_btn.bgcolor = pal.danger
                 leak_result_txt.value = f"IPv4: {rep.ipv4} | IPv6: {'نشت!' if rep.ipv6_leaked else 'مسدود (امن)'} | DNS: {'امن (DoH)' if rep.dns_secure else 'هشدار'}"
             except Exception as ex:
                 engine.stop()
                 status_txt.value = f"خطای اتصال: {ex}"
                 status_txt.color = pal.danger
-                connect_btn.text = BTN_CONNECT
+                connect_btn.content = BTN_CONNECT
                 connect_btn.bgcolor = pal.accent
             finally:
                 state["connecting"] = False
@@ -405,7 +405,7 @@ def main_ui(page: ft.Page) -> None:
                         padding=8,
                         border_radius=8,
                         bgcolor=pal.bg_card_alt,
-                        border=ft.border.all(1, pal.border),
+                        border=ft.Border.all(1, pal.border),
                         on_click=lambda ev, n=r: _connect_v2ray_node(n),
                         content=ft.Row([
                             ft.Text(tag, expand=True, size=12),
@@ -435,7 +435,7 @@ def main_ui(page: ft.Page) -> None:
                 state["connected_at"] = time.monotonic()
                 status_txt.value = f"{STATUS_CONNECTED} (V2Ray: {node.get('tag', '')})"
                 status_txt.color = pal.accent
-                connect_btn.text = BTN_DISCONNECT
+                connect_btn.content = BTN_DISCONNECT
                 connect_btn.bgcolor = pal.danger
                 page.update()
             except Exception as ex:
@@ -452,7 +452,7 @@ def main_ui(page: ft.Page) -> None:
     us_tab_content = ft.Column([login_card, race_btn, nodes_col], spacing=10)
     v2_tab_content = ft.Column([
         v2_input,
-        ft.ElevatedButton("تست و اتصال V2Ray", icon=ft.Icons.SEARCH, on_click=_probe_v2ray),
+        ft.Button(content="تست و اتصال V2Ray", icon=ft.Icons.SEARCH, on_click=_probe_v2ray),
         v2_col,
     ], spacing=8)
 
@@ -463,7 +463,7 @@ def main_ui(page: ft.Page) -> None:
             ft.dropdown.Option("proxy", "System Proxy (سریع و بدون نیاز به Admin)"),
             ft.dropdown.Option("tun", "TUN + WFP Guard (ضدنشت کامل کل سیستم)"),
         ],
-        on_change=lambda e: (settings.update({"mode": e.control.value}), _save_settings(settings)),
+        on_select=lambda e: (settings.update({"mode": e.control.value}), _save_settings(settings)),
     )
     bypass_sw = ft.Switch(
         label="عبور مستقیم سایت‌های ایرانی (.ir)",
@@ -473,20 +473,31 @@ def main_ui(page: ft.Page) -> None:
     settings_tab_content = ft.Column([mode_dd, bypass_sw], spacing=12)
 
     tabs = ft.Tabs(
+        length=3,
         selected_index=0,
         expand=True,
-        tabs=[
-            ft.Tab(text=TAB_US_STATIC, content=ft.Container(padding=10, content=us_tab_content)),
-            ft.Tab(text=TAB_V2RAY, content=ft.Container(padding=10, content=v2_tab_content)),
-            ft.Tab(text=TAB_SETTINGS, content=ft.Container(padding=10, content=settings_tab_content)),
-        ],
+        content=ft.Column([
+            ft.TabBar(tabs=[
+                ft.Tab(label=TAB_US_STATIC),
+                ft.Tab(label=TAB_V2RAY),
+                ft.Tab(label=TAB_SETTINGS),
+            ]),
+            ft.TabBarView(
+                expand=True,
+                controls=[
+                    ft.Container(padding=10, content=us_tab_content),
+                    ft.Container(padding=10, content=v2_tab_content),
+                    ft.Container(padding=10, content=settings_tab_content),
+                ],
+            ),
+        ], expand=True),
     )
 
     header_card = ft.Container(
         padding=16,
         border_radius=16,
         bgcolor=pal.bg_card,
-        border=ft.border.all(1, pal.border),
+        border=ft.Border.all(1, pal.border),
         content=ft.Column([
             ft.Row([
                 ft.Column([
@@ -515,8 +526,8 @@ def main_ui(page: ft.Page) -> None:
         expand=True,
         padding=14,
         gradient=ft.LinearGradient(
-            begin=ft.alignment.top_center,
-            end=ft.alignment.bottom_center,
+            begin=ft.Alignment.TOP_CENTER,
+            end=ft.Alignment.BOTTOM_CENTER,
             colors=["#B8060D12", "#D8060D12"],
         ),
         content=ft.Column([header_card, tabs], expand=True, spacing=10),
@@ -526,7 +537,7 @@ def main_ui(page: ft.Page) -> None:
             ft.Stack(
                 expand=True,
                 controls=[
-                    ft.Image(src=str(BG_IMAGE_PATH), fit=ft.ImageFit.COVER, expand=True),
+                    ft.Image(src=str(BG_IMAGE_PATH), fit=ft.BoxFit.COVER, expand=True),
                     fg,
                 ],
             )
