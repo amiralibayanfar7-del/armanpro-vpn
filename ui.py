@@ -263,7 +263,7 @@ def main_ui(page: ft.Page) -> None:
         page.update()
 
         def _worker():
-            targets = [f"{n['ip']}:{n['port']}" for n in state["us_nodes"][:15]]
+            targets = [f"{n['ip']}:{n['port']}" for n in state["us_nodes"]]
             res = race_targets(targets, timeout_ms=1500)
             for n in state["us_nodes"]:
                 key = f"{n['ip']}:{n['port']}"
@@ -322,12 +322,24 @@ def main_ui(page: ft.Page) -> None:
                 if mode == "tun" and not is_admin():
                     mode = "proxy"
 
+                if all(n.get("ping", -1) <= 0 for n in state["us_nodes"]):
+                    status_txt.value = "در حال یافتن سریع‌ترین سرور آمریکا..."
+                    page.update()
+                    targets = [f"{n['ip']}:{n['port']}" for n in state["us_nodes"]]
+                    res = race_targets(targets, timeout_ms=1200)
+                    for n in state["us_nodes"]:
+                        n["ping"] = res.get(f"{n['ip']}:{n['port']}", -1)
+                    state["us_nodes"].sort(key=lambda x: x["ping"] if x["ping"] > 0 else 99999)
+                    if state["us_nodes"] and state["us_nodes"][0]["ping"] > 0:
+                        state["selected_node"] = state["us_nodes"][0]
+
                 sel = state["selected_node"] or state["us_nodes"][0]
                 others = [n for n in state["us_nodes"] if n.get("ip") != sel.get("ip")]
-                # Prioritize port-80 AmneziaWG nodes (Atlanta / Dallas) on failover
+                # Prioritize lowest ping, port-80 AmneziaWG, and East/Central US on failover
                 others.sort(key=lambda n: (
+                    n["ping"] if n.get("ping", -1) > 0 else 99999,
                     0 if n.get("port") == 80 else 1,
-                    0 if ("Atlanta" in n.get("name", "") or "Dallas" in n.get("name", "")) else 1,
+                    0 if ("Atlanta" in n.get("name", "") or "Dallas" in n.get("name", "") or "New York" in n.get("name", "") or "Miami" in n.get("name", "")) else 1,
                 ))
                 candidates = [sel] + others[:4]
 

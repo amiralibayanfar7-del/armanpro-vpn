@@ -10,8 +10,8 @@ from paths import CACHE_DB, CLASH_API_ADDR
 TUN_NAME = "ArmanProTUN"
 TUN_V4 = "172.19.0.1"
 TUN_V6 = "fdfe:dcba:9876::1"
-TUN_MTU = 1400  # ADSL/PPPoE fragmentation-safe MTU
-WG_MTU = 1380   # WireGuard overhead-safe MTU
+TUN_MTU = 1420  # Native Ethernet/ADSL high-throughput MTU
+WG_MTU = 1420   # Optimal WireGuard IPv4 payload MTU
 FAKE_IP_RANGE = "198.18.0.0/15"
 PROXY_PORT = 10808
 PROBE_PORT = 20808
@@ -83,7 +83,7 @@ def _assemble_config(
             "mtu": TUN_MTU,
             "auto_route": True,
             "strict_route": True,
-            "stack": "gvisor",
+            "stack": "mixed",
         })
     else:
         inbounds.insert(0, {
@@ -101,7 +101,7 @@ def _assemble_config(
     ]
 
     cfg = {
-        "log": {"level": "info", "timestamp": True, "output": log_path},
+        "log": {"level": "warn", "timestamp": True, "output": log_path},
         "dns": {
             "servers": dns_servers,
             "rules": dns_rules,

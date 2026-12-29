@@ -296,11 +296,44 @@ class EngineManager:
                     pass
             self._wfp_proc = None
 
+    def _ensure_firewall_rule(self) -> None:
+        """Allow sing-box.exe inbound TCP so mixed/system TUN stack runs at native kernel speed."""
+        if sys.platform != "win32" or not is_admin() or not ENGINE_EXE.exists():
+            return
+        rule_name = "ArmanPro VPN Engine"
+        exe = str(ENGINE_EXE)
+        try:
+            out = subprocess.check_output(
+                ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule_name}", "verbose"],
+                stderr=subprocess.DEVNULL, text=True, creationflags=_WIN_FLAGS, timeout=3,
+            )
+            if exe.lower() in out.lower():
+                return
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={rule_name}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_WIN_FLAGS, timeout=3,
+            )
+        except Exception:
+            pass
+        try:
+            subprocess.run(
+                [
+                    "netsh", "advfirewall", "firewall", "add", "rule",
+                    f"name={rule_name}", "dir=in", "action=allow",
+                    f"program={exe}", "enable=yes", "profile=any",
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_WIN_FLAGS, timeout=4,
+            )
+        except Exception:
+            pass
+
     def start(self, config: dict, mode: str = "proxy", set_sys_proxy: bool = True) -> None:
         self.stop(keep_relay=True)
         self.mode = mode
         if not ENGINE_EXE.exists():
             raise FileNotFoundError(f"Missing sing-box.exe at {ENGINE_EXE}")
+        if mode == "tun":
+            self._ensure_firewall_rule()
         CONFIG_PATH.write_text(json.dumps(config, indent=2), encoding="utf-8")
         try:
             LOG_PATH.unlink(missing_ok=True)
