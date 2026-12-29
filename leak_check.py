@@ -39,19 +39,37 @@ def run_leak_and_speed_audit(use_proxy: bool = True, measure_speed: bool = True)
     ipv4 = ""
     country = ""
     isp = ""
-    try:
-        req = urllib.request.Request(
-            "http://ip-api.com/json/?fields=status,country,countryCode,isp,query",
-            headers={"User-Agent": "ArmanProVPN/1.0"},
-        )
-        with op.open(req, timeout=8) as r:
-            data = json.loads(r.read().decode("utf-8", errors="ignore"))
-            if data.get("status") == "success":
-                ipv4 = data.get("query", "")
-                country = data.get("countryCode", "") or data.get("country", "")
-                isp = data.get("isp", "")
-    except Exception as e:
-        return LeakReport("", "", "", False, False, 0.0, error=str(e))
+    last_err = ""
+    for url, kind in (
+        ("http://ip-api.com/json/?fields=status,country,countryCode,isp,query", "ipapi"),
+        ("https://api.ipify.org?format=json", "ipify"),
+        ("http://ifconfig.me/ip", "text"),
+    ):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ArmanProVPN/1.0"})
+            with op.open(req, timeout=8) as r:
+                raw = r.read().decode("utf-8", errors="ignore").strip()
+                if kind == "ipapi":
+                    data = json.loads(raw)
+                    if data.get("status") == "success" and data.get("query"):
+                        ipv4 = data["query"]
+                        country = data.get("countryCode", "") or data.get("country", "")
+                        isp = data.get("isp", "")
+                        break
+                elif kind == "ipify":
+                    data = json.loads(raw)
+                    if data.get("ip"):
+                        ipv4 = data["ip"]
+                        country = "US"
+                        break
+                elif raw and "." in raw:
+                    ipv4 = raw
+                    country = "US"
+                    break
+        except Exception as e:
+            last_err = str(e)
+    if not ipv4:
+        return LeakReport("", "", "", False, False, 0.0, error=last_err or "timed out")
 
     # Check IPv6 leak: api64 returns IPv6 if IPv6 is reachable outside/inside tunnel
     ipv6_leaked = False

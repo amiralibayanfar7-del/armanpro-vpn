@@ -315,38 +315,66 @@ def main_ui(page: ft.Page) -> None:
 
         def _worker():
             try:
-                node = state["selected_node"] or state["us_nodes"][0]
                 priv, pub, dev = get_or_create_wg_keys(ENGINE_EXE, WG_KEYS_PATH)
                 init_res = ws.wg_init(stored.session_auth_hash, pub, dev)
-                conn_res = ws.wg_connect(stored.session_auth_hash, pub, node["hostname"], dev)
 
                 mode = settings.get("mode", "proxy")
                 if mode == "tun" and not is_admin():
                     mode = "proxy"
 
-                relay_host, local_port = engine.start_amnezia_relay(node["ip"], node["port"], obfs=5)
-                cfg = build_wireguard_config(
-                    private_key=priv,
-                    local_ipv4=conn_res.address.split("/")[0],
-                    peer_public_key=node["pubkey"],
-                    endpoint_host=relay_host,
-                    endpoint_port=local_port,
-                    log_path=str(LOG_PATH),
-                    app_process_names=["ArmanProVPN.exe", "armanpro-core.exe", "sing-box.exe"],
-                    mode=mode,
-                    bypass_iran=settings.get("bypass_iran", True),
-                    preshared_key=init_res.preshared_key,
-                )
-                engine.start(cfg, mode=mode, set_sys_proxy=(mode == "proxy"))
+                sel = state["selected_node"] or state["us_nodes"][0]
+                others = [n for n in state["us_nodes"] if n.get("ip") != sel.get("ip")]
+                # Prioritize port-80 AmneziaWG nodes (Atlanta / Dallas) on failover
+                others.sort(key=lambda n: (
+                    0 if n.get("port") == 80 else 1,
+                    0 if ("Atlanta" in n.get("name", "") or "Dallas" in n.get("name", "")) else 1,
+                ))
+                candidates = [sel] + others[:4]
 
-                rep = run_leak_and_speed_audit(use_proxy=(mode == "proxy"), measure_speed=False)
-                if not rep.ipv4:
-                    raise RuntimeError(rep.error or "عدم دریافت پاسخ از تونل")
+                last_err = "عدم دریافت پاسخ از تونل"
+                connected_node = None
+                rep = None
+                for idx, node in enumerate(candidates):
+                    try:
+                        status_txt.value = (
+                            f"در حال اتصال به {node['name']}..."
+                            if idx == 0
+                            else f"تلاش خودکار روی سرور جایگزین ({node['name']})..."
+                        )
+                        page.update()
+                        conn_res = ws.wg_connect(stored.session_auth_hash, pub, node["hostname"], dev)
+                        relay_host, local_port = engine.start_amnezia_relay(node["ip"], node["port"], obfs=5)
+                        cfg = build_wireguard_config(
+                            private_key=priv,
+                            local_ipv4=conn_res.address.split("/")[0],
+                            peer_public_key=node["pubkey"],
+                            endpoint_host=relay_host,
+                            endpoint_port=local_port,
+                            log_path=str(LOG_PATH),
+                            app_process_names=["ArmanProVPN.exe", "armanpro-core.exe", "sing-box.exe"],
+                            mode=mode,
+                            bypass_iran=settings.get("bypass_iran", True),
+                            preshared_key=init_res.preshared_key,
+                        )
+                        engine.start(cfg, mode=mode, set_sys_proxy=(mode == "proxy"))
+                        rep = run_leak_and_speed_audit(use_proxy=(mode == "proxy"), measure_speed=False)
+                        if rep.ipv4:
+                            connected_node = node
+                            break
+                        last_err = rep.error or last_err
+                        engine.stop()
+                    except Exception as ex:
+                        last_err = str(ex)
+                        engine.stop()
 
+                if not connected_node or not rep or not rep.ipv4:
+                    raise RuntimeError(last_err)
+
+                state["selected_node"] = connected_node
                 state["connected"] = True
                 state["connected_at"] = time.monotonic()
                 state["active_ip"] = rep.ipv4
-                status_txt.value = f"{STATUS_CONNECTED} ({node['name']})"
+                status_txt.value = f"{STATUS_CONNECTED} ({connected_node['name']})"
                 status_txt.color = pal.accent
                 ip_txt.value = f"IP ثابت آمریکا: {rep.ipv4} ({rep.country})"
                 connect_btn.content = BTN_DISCONNECT
@@ -496,7 +524,7 @@ def main_ui(page: ft.Page) -> None:
     header_card = ft.Container(
         padding=16,
         border_radius=16,
-        bgcolor=pal.bg_card,
+        bgcolor="#B80C1A24" if settings.get("dark", True) else pal.bg_card,
         border=ft.Border.all(1, pal.border),
         content=ft.Column([
             ft.Row([
@@ -528,7 +556,7 @@ def main_ui(page: ft.Page) -> None:
         gradient=ft.LinearGradient(
             begin=ft.Alignment.TOP_CENTER,
             end=ft.Alignment.BOTTOM_CENTER,
-            colors=["#B8060D12", "#D8060D12"],
+            colors=["#38060D12", "#68060D12"],
         ),
         content=ft.Column([header_card, tabs], expand=True, spacing=10),
     )
@@ -537,7 +565,14 @@ def main_ui(page: ft.Page) -> None:
             ft.Stack(
                 expand=True,
                 controls=[
-                    ft.Image(src=str(BG_IMAGE_PATH), fit=ft.BoxFit.COVER, expand=True),
+                    ft.Image(
+                        src=str(BG_IMAGE_PATH),
+                        fit=ft.BoxFit.COVER,
+                        left=0,
+                        right=0,
+                        top=0,
+                        bottom=0,
+                    ),
                     fg,
                 ],
             )
