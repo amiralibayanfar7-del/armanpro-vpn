@@ -12,7 +12,7 @@ from config_builder import build_v2ray_config, build_wireguard_config
 from engine import EngineManager, cleanup_orphan_engine, is_admin
 import last_location
 from leak_check import run_leak_and_speed_audit
-from net_utils import probe_v2ray_nodes, race_targets, resolve_host
+from net_utils import probe_v2ray_nodes, race_targets, resolve_hosts
 from paths import APP_DIR, APP_TITLE, DOMAIN_CACHE, ENGINE_EXE, ICON_PATH, LOG_PATH, SETTINGS_PATH, WG_KEYS_PATH
 from secrets_store import SecretStore, StoredSecrets
 from ui_texts import (
@@ -423,7 +423,9 @@ def main_ui(page: ft.Page) -> None:
                 mode = settings.get("mode", "proxy")
                 if mode == "tun" and not is_admin():
                     mode = "proxy"
-                resolved = resolve_host(node.get("server", ""))
+                host = node.get("server", "")
+                resolved_list = resolve_hosts([host]) if host else []
+                resolved = resolved_list[0] if resolved_list else None
                 cfg = build_v2ray_config(
                     node, str(LOG_PATH), ["ArmanProVPN.exe", "sing-box.exe"],
                     mode=mode, bypass_iran=settings.get("bypass_iran", True), resolved=resolved,
