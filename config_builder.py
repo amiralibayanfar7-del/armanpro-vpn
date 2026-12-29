@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from paths import CACHE_DB, CLASH_API_ADDR
 
-TUN_NAME = "ArmanProTUN"
+TUN_NAME = "ShomboliTUN"
 TUN_V4 = "172.19.0.1"
 TUN_V6 = "fdfe:dcba:9876::1"
 TUN_MTU = 1420  # Native Ethernet/ADSL high-throughput MTU

@@ -1,4 +1,4 @@
-name: Build and Release ArmanPro VPN
+name: Build and Release Shomboli VPN
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  test-and-build:
+  build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,22 +43,73 @@ jobs:
 
       - name: Build Windows portable package
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name ArmanProVPN --icon favicon.ico --add-data "assets;assets" --collect-all flet --collect-all flet_desktop main.py
-          mkdir dist\ArmanProVPN-windows-amd64
-          copy dist\ArmanProVPN.exe dist\ArmanProVPN-windows-amd64\
-          xcopy /E /I engine dist\ArmanProVPN-windows-amd64\engine
-          Compress-Archive -Path dist\ArmanProVPN-windows-amd64\* -DestinationPath dist\ArmanProVPN-windows-amd64.zip -Force
+          pyinstaller --noconfirm --onefile --windowed --name ShomboliVPN --icon favicon.ico --add-data "assets;assets" --collect-all flet --collect-all flet_desktop main.py
+          mkdir dist\ShomboliVPN-windows-amd64
+          copy dist\ShomboliVPN.exe dist\ShomboliVPN-windows-amd64\
+          xcopy /E /I engine dist\ShomboliVPN-windows-amd64\engine
+          Compress-Archive -Path dist\ShomboliVPN-windows-amd64\* -DestinationPath dist\ShomboliVPN-windows-amd64.zip -Force
 
-      - name: Upload artifact
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ArmanProVPN-windows-amd64
-          path: dist/ArmanProVPN-windows-amd64/
+          name: ShomboliVPN-windows-amd64
+          path: dist/ShomboliVPN-windows-amd64.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Go Native Core for Android (arm64-v8a & armeabi-v7a)
+        working-directory: core
+        run: |
+          go mod tidy
+          mkdir -p ../android/app/src/main/jniLibs/arm64-v8a ../android/app/src/main/jniLibs/armeabi-v7a
+          CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../android/app/src/main/jniLibs/arm64-v8a/libshombolicore.so .
+          CGO_ENABLED=0 GOOS=android GOARCH=arm go build -trimpath -ldflags "-s -w" -o ../android/app/src/main/jniLibs/armeabi-v7a/libshombolicore.so .
+
+      - name: Build & Sign Android Release APK
+        working-directory: android
+        run: |
+          gradle assembleRelease --no-daemon
+          BT_DIR=$(ls -d "$ANDROID_HOME/build-tools"/* | sort -V | tail -n 1)
+          keytool -genkeypair -v -keystore release.keystore -alias shomboli -keyalg RSA -keysize 2048 -validity 10000 -storepass shomboli123 -keypass shomboli123 -dname "CN=Shomboli VPN, O=Shomboli, C=US"
+          "$BT_DIR/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
+          "$BT_DIR/apksigner" sign --ks release.keystore --ks-pass pass:shomboli123 --key-pass pass:shomboli123 --out ShomboliVPN-android.apk app/build/outputs/apk/release/app-release-aligned.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShomboliVPN-android
+          path: android/ShomboliVPN-android.apk
+
+  release:
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.1
-          name: ArmanPro VPN v1.0.1 (Windows)
-          files: dist/ArmanProVPN-windows-amd64.zip
+          name: Shomboli VPN v1.0.1 (Windows & Android)
+          files: |
+            artifacts/ShomboliVPN-windows-amd64/ShomboliVPN-windows-amd64.zip
+            artifacts/ShomboliVPN-android/ShomboliVPN-android.apk
           generate_release_notes: true

@@ -38,7 +38,7 @@ func findInterfaceIndex(name string) (uint32, error) {
 }
 
 func startWFP(r WFPRules) (*WFPSession, error) {
-	name, _ := windows.UTF16PtrFromString("ArmanPro VPN TUN")
+	name, _ := windows.UTF16PtrFromString("Shomboli VPN TUN")
 	session := fwpmSession0{
 		displayData: fwpmDisplayData0{name: name},
 		flags:       fwpmSessionFlagDynamic,
@@ -77,7 +77,7 @@ func addWFPFilters(engine windows.Handle, r WFPRules) error {
 	if err != nil {
 		return err
 	}
-	name, _ := windows.UTF16PtrFromString("ArmanPro VPN TUN")
+	name, _ := windows.UTF16PtrFromString("Shomboli VPN TUN")
 	description, _ := windows.UTF16PtrFromString("Zero-leak DNS and IPv6 guard")
 	sublayer := fwpmSublayer0{
 		subLayerKey: key,
@@ -90,7 +90,7 @@ func addWFPFilters(engine windows.Handle, r WFPRules) error {
 	both := []windows.GUID{fwpmLayerALEAuthConnectV4, fwpmLayerALEAuthConnectV6}
 	addTo := func(layers []windows.GUID, what string, weight uint8, action uint32, flags uint32, conditions []fwpmFilterCondition0) error {
 		for _, layer := range layers {
-			filterName, _ := windows.UTF16PtrFromString("ArmanPro: " + what)
+			filterName, _ := windows.UTF16PtrFromString("Shomboli: " + what)
 			f := fwpmFilter0{
 				displayData: fwpmDisplayData0{name: filterName},
 				flags:       flags,

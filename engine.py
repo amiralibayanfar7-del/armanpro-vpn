@@ -300,7 +300,7 @@ class EngineManager:
         """Allow sing-box.exe inbound TCP so mixed/system TUN stack runs at native kernel speed."""
         if sys.platform != "win32" or not is_admin() or not ENGINE_EXE.exists():
             return
-        rule_name = "ArmanPro VPN Engine"
+        rule_name = "Shomboli VPN Engine"
         exe = str(ENGINE_EXE)
         try:
             out = subprocess.check_output(
@@ -339,10 +339,13 @@ class EngineManager:
             LOG_PATH.unlink(missing_ok=True)
         except OSError:
             pass
+        env = os.environ.copy()
+        env["GOGC"] = "200"
         self._proc = subprocess.Popen(
             [str(ENGINE_EXE), "run", "-c", str(CONFIG_PATH)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.STDOUT,
+            env=env,
             creationflags=_WIN_FLAGS,
         )
         PID_PATH.write_text(str(self._proc.pid), encoding="utf-8")

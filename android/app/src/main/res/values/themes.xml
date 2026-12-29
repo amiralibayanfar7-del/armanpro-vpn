@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.ShomboliVPN" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#10B981</item>
+        <item name="android:statusBarColor">#060D12</item>
+        <item name="android:navigationBarColor">#060D12</item>
+    </style>
+</resources>
