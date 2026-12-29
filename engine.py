@@ -24,44 +24,81 @@ _PROCESS_QUERY_LIMITED = 0x1000
 _STILL_ACTIVE = 259
 
 
-def _free_udp_port() -> int:
+def _is_real_lan_ip(ip: str) -> bool:
+    """Return True for physical LAN IPv4s, excluding TUN/FakeIP/APIPA/CGNAT virtual adapters."""
+    if not ip or ip.startswith(("127.", "169.254.", "198.18.", "198.19.", "172.19.")):
+        return False
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        a, b = int(parts[0]), int(parts[1])
+    except ValueError:
+        return False
+    if a == 100 and 64 <= b <= 127:
+        return False
+    return a == 192 and b == 168 or a == 10 or (a == 172 and 16 <= b <= 31)
+
+
+def _local_bind_ip() -> str:
+    """Pick primary physical LAN IPv4 so sing-box (with auto_detect_interface) can reach the relay."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.bind(("127.0.0.1", 0))
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if _is_real_lan_ip(ip):
+                return ip
+        except OSError:
+            pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if _is_real_lan_ip(ip):
+                return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def _free_udp_port(bind_ip: str = "127.0.0.1") -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind((bind_ip, 0))
         return s.getsockname()[1]
 
 
 class _FallbackPyRelay:
     """Fallback Python AmneziaWG relay used only if native Go armanpro-core.exe is absent."""
 
-    def __init__(self, remote_host: str, remote_port: int, obfs_count: int = 5):
+    def __init__(self, remote_host: str, remote_port: int, obfs_count: int = 5, bind_ip: str = "127.0.0.1"):
         self.remote = (remote_host, int(remote_port))
         self.obfs_count = obfs_count
-        self.local_port = _free_udp_port()
+        self.bind_ip = bind_ip
+        self.local_port = _free_udp_port(bind_ip)
         self._stop = threading.Event()
         self._lsock: socket.socket | None = None
         self._rsock: socket.socket | None = None
 
-    def start(self) -> int:
+    def start(self) -> tuple[str, int]:
+        self._client_addr: tuple[str, int] | None = None
         self._lsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._lsock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
         self._lsock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
-        self._lsock.bind(("127.0.0.1", self.local_port))
-        self._lsock.settimeout(0.25)
+        self._lsock.bind((self.bind_ip, self.local_port))
+        self._lsock.settimeout(0.5)
         self._rsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._rsock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
         self._rsock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
         self._rsock.connect(self.remote)
-        self._rsock.settimeout(0.25)
-        threading.Thread(target=self._loop, daemon=True).start()
-        return self.local_port
+        self._rsock.settimeout(0.5)
+        threading.Thread(target=self._local_to_remote, daemon=True).start()
+        threading.Thread(target=self._remote_to_local, daemon=True).start()
+        return self.bind_ip, self.local_port
 
-    def _loop(self) -> None:
-        client_addr = None
+    def _local_to_remote(self) -> None:
         last_obfs = 0.0
         while not self._stop.is_set():
             try:
                 data, addr = self._lsock.recvfrom(65535)
-                client_addr = addr
+                self._client_addr = addr
                 now = time.monotonic()
                 if self.obfs_count > 0 and (last_obfs == 0.0 or (len(data) >= 148 and data[0] == 1 and now - last_obfs > 0.25)):
                     last_obfs = now
@@ -73,16 +110,19 @@ class _FallbackPyRelay:
                         time.sleep(0.002)
                 self._rsock.send(data)
             except socket.timeout:
-                pass
+                continue
             except OSError:
                 break
+
+    def _remote_to_local(self) -> None:
+        while not self._stop.is_set():
             try:
-                while True:
-                    rdata = self._rsock.recv(65535)
-                    if client_addr:
-                        self._lsock.sendto(rdata, client_addr)
-            except (socket.timeout, BlockingIOError):
-                pass
+                rdata = self._rsock.recv(65535)
+                addr = self._client_addr
+                if addr is not None:
+                    self._lsock.sendto(rdata, addr)
+            except socket.timeout:
+                continue
             except OSError:
                 break
 
@@ -184,13 +224,14 @@ class EngineManager:
     def running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
-    def start_amnezia_relay(self, remote_host: str, remote_port: int, obfs: int = 5) -> int:
+    def start_amnezia_relay(self, remote_host: str, remote_port: int, obfs: int = 5) -> tuple[str, int]:
         self.stop_relay()
-        local_port = _free_udp_port()
+        bind_ip = _local_bind_ip()
+        local_port = _free_udp_port(bind_ip)
         if CORE_EXE.exists():
             cmd = [
                 str(CORE_EXE), "relay",
-                "-listen", f"127.0.0.1:{local_port}",
+                "-listen", f"{bind_ip}:{local_port}",
                 "-remote", f"{remote_host}:{int(remote_port)}",
                 "-obfs", str(obfs),
             ]
@@ -204,10 +245,10 @@ class EngineManager:
                     break
                 line = self._relay_proc.stdout.readline() if self._relay_proc.stdout else ""
                 if line.startswith("READY"):
-                    return local_port
+                    return bind_ip, local_port
                 time.sleep(0.05)
-            return local_port
-        self._py_relay = _FallbackPyRelay(remote_host, remote_port, obfs)
+            return bind_ip, local_port
+        self._py_relay = _FallbackPyRelay(remote_host, remote_port, obfs, bind_ip=bind_ip)
         return self._py_relay.start()
 
     def stop_relay(self) -> None:
@@ -256,7 +297,7 @@ class EngineManager:
             self._wfp_proc = None
 
     def start(self, config: dict, mode: str = "proxy", set_sys_proxy: bool = True) -> None:
-        self.stop()
+        self.stop(keep_relay=True)
         self.mode = mode
         if not ENGINE_EXE.exists():
             raise FileNotFoundError(f"Missing sing-box.exe at {ENGINE_EXE}")
@@ -296,7 +337,7 @@ class EngineManager:
         elif mode == "tun":
             self._start_wfp_guard()
 
-    def stop(self) -> None:
+    def stop(self, keep_relay: bool = False) -> None:
         self._stop_wfp_guard()
         if self.mode == "proxy":
             try:
@@ -313,7 +354,8 @@ class EngineManager:
                 except Exception:
                     pass
             self._proc = None
-        self.stop_relay()
+        if not keep_relay:
+            self.stop_relay()
         try:
             PID_PATH.unlink(missing_ok=True)
         except OSError:

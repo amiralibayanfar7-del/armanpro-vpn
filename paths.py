@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", ROOT))
 
 
 def _data_dir() -> Path:
@@ -36,6 +37,7 @@ if not os.environ.get("ARMANPRO_DATA_DIR"):
 APP_NAME = "ArmanPro VPN"
 APP_TITLE = "آرمان‌پرو | ArmanPro VPN"
 ICON_PATH = ROOT / "favicon.ico"
+BG_IMAGE_PATH = BUNDLE_DIR / "assets" / "bg.jpg"
 ENGINE_EXE = ROOT / "engine" / "sing-box.exe"
 CORE_EXE = ROOT / "engine" / "armanpro-core.exe"
 CONFIG_PATH = APP_DIR / "config.json"

@@ -13,7 +13,7 @@ from engine import EngineManager, cleanup_orphan_engine, is_admin
 import last_location
 from leak_check import run_leak_and_speed_audit
 from net_utils import probe_v2ray_nodes, race_targets, resolve_hosts
-from paths import APP_DIR, APP_TITLE, DOMAIN_CACHE, ENGINE_EXE, ICON_PATH, LOG_PATH, SETTINGS_PATH, WG_KEYS_PATH
+from paths import APP_DIR, APP_TITLE, BG_IMAGE_PATH, DOMAIN_CACHE, ENGINE_EXE, ICON_PATH, LOG_PATH, SETTINGS_PATH, WG_KEYS_PATH
 from secrets_store import SecretStore, StoredSecrets
 from ui_texts import (
     APP_HEADER,
@@ -324,12 +324,12 @@ def main_ui(page: ft.Page) -> None:
                 if mode == "tun" and not is_admin():
                     mode = "proxy"
 
-                local_port = engine.start_amnezia_relay(node["ip"], node["port"], obfs=5)
+                relay_host, local_port = engine.start_amnezia_relay(node["ip"], node["port"], obfs=5)
                 cfg = build_wireguard_config(
                     private_key=priv,
                     local_ipv4=conn_res.address.split("/")[0],
                     peer_public_key=node["pubkey"],
-                    endpoint_host="127.0.0.1",
+                    endpoint_host=relay_host,
                     endpoint_port=local_port,
                     log_path=str(LOG_PATH),
                     app_process_names=["ArmanProVPN.exe", "armanpro-core.exe", "sing-box.exe"],
@@ -510,7 +510,29 @@ def main_ui(page: ft.Page) -> None:
         ], spacing=8),
     )
 
-    page.add(ft.Column([header_card, tabs], expand=True, spacing=10))
+    page.padding = 0
+    fg = ft.Container(
+        expand=True,
+        padding=14,
+        gradient=ft.LinearGradient(
+            begin=ft.alignment.top_center,
+            end=ft.alignment.bottom_center,
+            colors=["#B8060D12", "#D8060D12"],
+        ),
+        content=ft.Column([header_card, tabs], expand=True, spacing=10),
+    )
+    if BG_IMAGE_PATH.exists():
+        page.add(
+            ft.Stack(
+                expand=True,
+                controls=[
+                    ft.Image(src=str(BG_IMAGE_PATH), fit=ft.ImageFit.COVER, expand=True),
+                    fg,
+                ],
+            )
+        )
+    else:
+        page.add(fg)
     _refresh_us_nodes()
 
     def _stats_loop() -> None:

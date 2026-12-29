@@ -15,6 +15,7 @@ from config_builder import (  # noqa: E402
     build_wireguard_config,
 )
 from leak_check import LeakReport  # noqa: E402
+from paths import BG_IMAGE_PATH  # noqa: E402
 from ui_theme import get_palette  # noqa: E402
 
 
@@ -71,6 +72,9 @@ class TestArmanProCore(unittest.TestCase):
         d = get_palette(True)
         l = get_palette(False)
         self.assertNotEqual(d.bg_primary, l.bg_primary)
+
+    def test_background_asset_exists(self) -> None:
+        self.assertTrue(BG_IMAGE_PATH.is_file(), f"Missing background image: {BG_IMAGE_PATH}")
 
 
 if __name__ == "__main__":

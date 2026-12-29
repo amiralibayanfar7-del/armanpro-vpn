@@ -43,7 +43,7 @@ jobs:
 
       - name: Build Windows portable package
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name ArmanProVPN --icon favicon.ico main.py
+          pyinstaller --noconfirm --onefile --windowed --name ArmanProVPN --icon favicon.ico --add-data "assets;assets" main.py
           mkdir dist\ArmanProVPN-windows-amd64
           copy dist\ArmanProVPN.exe dist\ArmanProVPN-windows-amd64\
           xcopy /E /I engine dist\ArmanProVPN-windows-amd64\engine
@@ -58,7 +58,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: ArmanPro VPN v1.0.0 (Windows)
+          tag_name: v1.0.1
+          name: ArmanPro VPN v1.0.1 (Windows)
           files: dist/ArmanProVPN-windows-amd64.zip
           generate_release_notes: true
