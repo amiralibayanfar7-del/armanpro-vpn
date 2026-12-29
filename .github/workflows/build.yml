@@ -43,7 +43,7 @@ jobs:
 
       - name: Build Windows portable package
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name ArmanProVPN --icon favicon.ico --add-data "assets;assets" main.py
+          pyinstaller --noconfirm --onefile --windowed --name ArmanProVPN --icon favicon.ico --add-data "assets;assets" --collect-all flet --collect-all flet_desktop main.py
           mkdir dist\ArmanProVPN-windows-amd64
           copy dist\ArmanProVPN.exe dist\ArmanProVPN-windows-amd64\
           xcopy /E /I engine dist\ArmanProVPN-windows-amd64\engine
