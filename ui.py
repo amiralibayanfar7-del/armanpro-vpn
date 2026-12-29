@@ -10,11 +10,11 @@ import flet as ft
 
 from config_builder import build_v2ray_config, build_wireguard_config
 from engine import EngineManager, cleanup_orphan_engine, is_admin
-from last_location import load_last_location, save_last_location
+import last_location
 from leak_check import run_leak_and_speed_audit
 from net_utils import probe_v2ray_nodes, race_targets, resolve_host
-from paths import APP_TITLE, ENGINE_EXE, ICON_PATH, LOG_PATH, SETTINGS_PATH, WG_KEYS_PATH
-from secrets_store import load_secrets, save_secrets
+from paths import APP_DIR, APP_TITLE, DOMAIN_CACHE, ENGINE_EXE, ICON_PATH, LOG_PATH, SETTINGS_PATH, WG_KEYS_PATH
+from secrets_store import SecretStore, StoredSecrets
 from ui_texts import (
     APP_HEADER,
     APP_SUBHEADER,
@@ -34,7 +34,9 @@ from ui_texts import (
 )
 from ui_theme import get_palette
 from v2ray_parser import parse_links
-from windscribe_api import WindscribeClient
+from windscribe_api import WindscribeApi, get_or_create_wg_keys
+
+NODES_CACHE_PATH = APP_DIR / "us_nodes_cache.json"
 
 
 def _load_settings() -> dict:
@@ -78,10 +80,12 @@ def main_ui(page: ft.Page) -> None:
         page.window.icon = str(ICON_PATH)
 
     engine = EngineManager()
-    ws = WindscribeClient()
+    store = SecretStore()
+    ws = WindscribeApi(domain_cache=DOMAIN_CACHE)
     state: dict[str, Any] = {
         "connected": False,
         "connecting": False,
+        "sess": None,
         "us_nodes": [],
         "selected_node": None,
         "v2ray_nodes": [],
@@ -112,7 +116,6 @@ def main_ui(page: ft.Page) -> None:
     v2_input = ft.TextField(label="لینک‌های V2Ray (vless/vmess/trojan/hy2)", multiline=True, min_lines=3, max_lines=4)
     v2_col = ft.Column(spacing=6, scroll=ft.ScrollMode.AUTO, height=190)
 
-    # Windscribe Login Fields (shown only if no saved session)
     user_field = ft.TextField(label="نام کاربری Windscribe", dense=True)
     pass_field = ft.TextField(label="رمز عبور", password=True, can_reveal_password=True, dense=True)
     login_status = ft.Text("", size=12, color=pal.warn)
@@ -131,40 +134,75 @@ def main_ui(page: ft.Page) -> None:
         ], spacing=8),
     )
 
+    def _load_cached_nodes() -> list[dict]:
+        if NODES_CACHE_PATH.exists():
+            try:
+                data = json.loads(NODES_CACHE_PATH.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return data
+            except Exception:
+                pass
+        return []
+
+    def _save_cached_nodes(nodes: list[dict]) -> None:
+        try:
+            NODES_CACHE_PATH.write_text(json.dumps(nodes, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
     def _refresh_us_nodes() -> None:
-        creds = load_secrets()
-        if not creds or not creds.get("session_auth_hash"):
+        stored = store.load()
+        if not stored or not stored.session_auth_hash:
             login_card.visible = True
             page.update()
             return
         login_card.visible = False
-        try:
-            ws.session_auth_hash = creds["session_auth_hash"]
-            locs = ws.get_server_list()
+
+        def _worker():
             us_list = []
-            for loc in locs:
-                if (loc.get("country_code") or "").upper() == "US":
-                    for g in loc.get("groups", []):
-                        for n in g.get("nodes", []):
-                            ip3 = n.get("ip3") or n.get("ip2") or n.get("ip")
-                            if ip3 and n.get("wg_pubkey"):
-                                us_list.append({
-                                    "name": f"{loc.get('name', 'US')} - {g.get('city', '')}",
-                                    "ip": ip3,
-                                    "port": 80 if n.get("ip3") else 443,
-                                    "pubkey": n["wg_pubkey"],
-                                    "ping": -1,
-                                })
+            try:
+                sess = ws.get_session(stored.session_auth_hash)
+                state["sess"] = sess
+                locs = ws.get_mobile_server_list(sess)
+                for loc in locs:
+                    if loc.name.strip().upper().startswith("US") or "united states" in loc.name.lower():
+                        for dc in loc.datacenters:
+                            if not (sess.is_premium or not dc.pro_only):
+                                continue
+                            for n in dc.wg_nodes:
+                                ip_ep = n.ip3 or n.endpoint_ip
+                                if ip_ep and n.wg_pubkey:
+                                    us_list.append({
+                                        "country": loc.name,
+                                        "dc_id": dc.id,
+                                        "name": f"{loc.name} - {dc.display_name}",
+                                        "ip": ip_ep,
+                                        "port": 80 if n.ip3 else 443,
+                                        "hostname": n.hostname,
+                                        "pubkey": n.wg_pubkey,
+                                        "ping": -1,
+                                    })
+                if us_list:
+                    _save_cached_nodes(us_list)
+            except Exception as ex:
+                us_list = _load_cached_nodes()
+                if not us_list:
+                    status_txt.value = f"خطا در دریافت لیست سرورها: {ex}"
+                    page.update()
+                    return
+
             state["us_nodes"] = us_list
-            last = load_last_location()
-            if last and any(x["ip"] == last.get("ip") for x in us_list):
-                state["selected_node"] = next(x for x in us_list if x["ip"] == last["ip"])
-            elif us_list:
+            saved = last_location.load()
+            if saved:
+                _, dc_id = saved
+                match = next((x for x in us_list if x.get("dc_id") == dc_id), None)
+                if match:
+                    state["selected_node"] = match
+            if not state["selected_node"] and us_list:
                 state["selected_node"] = us_list[0]
             _render_us_nodes()
-        except Exception as ex:
-            status_txt.value = f"خطا در دریافت لیست سرورها: {ex}"
-            page.update()
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _render_us_nodes() -> None:
         nodes_col.controls.clear()
@@ -191,26 +229,30 @@ def main_ui(page: ft.Page) -> None:
 
     def _select_node(node: dict) -> None:
         state["selected_node"] = node
-        save_last_location(node)
+        last_location.save(node.get("country", "US"), int(node.get("dc_id", 0)))
         _render_us_nodes()
 
     def _do_login() -> None:
-        u, p = user_field.value.strip(), pass_field.value.strip()
+        u, p = (user_field.value or "").strip(), (pass_field.value or "").strip()
         if not u or not p:
             login_status.value = "نام کاربری و رمز عبور را وارد کنید."
             page.update()
             return
         login_status.value = "در حال ورود..."
         page.update()
+
         def _worker():
             try:
-                sess = ws.login(u, p)
-                save_secrets({"username": u, "session_auth_hash": sess["session_auth_hash"]})
+                tok = ws.request_auth_token(u, p)
+                sess = ws.create_session(u, p, tok.token, None, None, None, None)
+                creds = ws.get_server_credentials(sess.session_auth_hash)
+                store.save(StoredSecrets(sess.username or u, sess.session_auth_hash, creds.username, creds.password))
                 login_status.value = "ورود موفق!"
                 _refresh_us_nodes()
             except Exception as ex:
                 login_status.value = f"خطا: {ex}"
                 page.update()
+
         threading.Thread(target=_worker, daemon=True).start()
 
     def _do_race(e=None) -> None:
@@ -219,6 +261,7 @@ def main_ui(page: ft.Page) -> None:
         race_btn.disabled = True
         race_btn.text = "در حال تست سرعت نودهای آمریکا..."
         page.update()
+
         def _worker():
             targets = [f"{n['ip']}:{n['port']}" for n in state["us_nodes"][:15]]
             res = race_targets(targets, timeout_ms=1500)
@@ -228,10 +271,11 @@ def main_ui(page: ft.Page) -> None:
             state["us_nodes"].sort(key=lambda x: x["ping"] if x["ping"] > 0 else 99999)
             if state["us_nodes"] and state["us_nodes"][0]["ping"] > 0:
                 state["selected_node"] = state["us_nodes"][0]
-                save_last_location(state["selected_node"])
+                last_location.save(state["selected_node"].get("country", "US"), int(state["selected_node"].get("dc_id", 0)))
             race_btn.disabled = False
             race_btn.text = BTN_RACE
             _render_us_nodes()
+
         threading.Thread(target=_worker, daemon=True).start()
 
     def _connect_us(e=None) -> None:
@@ -249,10 +293,18 @@ def main_ui(page: ft.Page) -> None:
 
         if state["connecting"]:
             return
+        stored = store.load()
+        if not stored or not stored.session_auth_hash:
+            login_card.visible = True
+            page.update()
+            return
         if not state["us_nodes"]:
+            state["us_nodes"] = _load_cached_nodes()
+        if not state["us_nodes"]:
+            status_txt.value = "در حال دریافت لیست سرورهای آمریکا..."
+            page.update()
             _refresh_us_nodes()
-            if not state["us_nodes"]:
-                return
+            return
 
         state["connecting"] = True
         connect_btn.text = BTN_CONNECTING
@@ -264,13 +316,9 @@ def main_ui(page: ft.Page) -> None:
         def _worker():
             try:
                 node = state["selected_node"] or state["us_nodes"][0]
-                # Ensure WireGuard keys
-                wg_keys = {}
-                if WG_KEYS_PATH.exists():
-                    wg_keys = json.loads(WG_KEYS_PATH.read_text(encoding="utf-8"))
-                if not wg_keys.get("private_key") or not wg_keys.get("local_ip"):
-                    wg_keys = ws.get_wg_config()
-                    WG_KEYS_PATH.write_text(json.dumps(wg_keys, indent=2), encoding="utf-8")
+                priv, pub, dev = get_or_create_wg_keys(ENGINE_EXE, WG_KEYS_PATH)
+                init_res = ws.wg_init(stored.session_auth_hash, pub, dev)
+                conn_res = ws.wg_connect(stored.session_auth_hash, pub, node["hostname"], dev)
 
                 mode = settings.get("mode", "proxy")
                 if mode == "tun" and not is_admin():
@@ -278,8 +326,8 @@ def main_ui(page: ft.Page) -> None:
 
                 local_port = engine.start_amnezia_relay(node["ip"], node["port"], obfs=5)
                 cfg = build_wireguard_config(
-                    private_key=wg_keys["private_key"],
-                    local_ipv4=wg_keys["local_ip"].split("/")[0],
+                    private_key=priv,
+                    local_ipv4=conn_res.address.split("/")[0],
                     peer_public_key=node["pubkey"],
                     endpoint_host="127.0.0.1",
                     endpoint_port=local_port,
@@ -287,11 +335,10 @@ def main_ui(page: ft.Page) -> None:
                     app_process_names=["ArmanProVPN.exe", "armanpro-core.exe", "sing-box.exe"],
                     mode=mode,
                     bypass_iran=settings.get("bypass_iran", True),
-                    preshared_key=wg_keys.get("preshared_key", ""),
+                    preshared_key=init_res.preshared_key,
                 )
                 engine.start(cfg, mode=mode, set_sys_proxy=(mode == "proxy"))
 
-                # Verify real exit IP immediately
                 rep = run_leak_and_speed_audit(use_proxy=(mode == "proxy"), measure_speed=False)
                 if not rep.ipv4:
                     raise RuntimeError(rep.error or "عدم دریافت پاسخ از تونل")
@@ -322,6 +369,7 @@ def main_ui(page: ft.Page) -> None:
         leak_btn.disabled = True
         leak_result_txt.value = "در حال تست نشت IPv4 / IPv6 / DNS و سرعت دانلود..."
         page.update()
+
         def _worker():
             rep = run_leak_and_speed_audit(use_proxy=(engine.running and engine.mode == "proxy"), measure_speed=True)
             if rep.error:
@@ -335,6 +383,7 @@ def main_ui(page: ft.Page) -> None:
                 )
             leak_btn.disabled = False
             page.update()
+
         threading.Thread(target=_worker, daemon=True).start()
 
     def _probe_v2ray(e=None) -> None:
@@ -343,6 +392,7 @@ def main_ui(page: ft.Page) -> None:
             return
         v2_col.controls = [ft.Text("در حال تست واقعی تونل V2Ray...", color=pal.warn)]
         page.update()
+
         def _worker():
             res = probe_v2ray_nodes(nodes, ENGINE_EXE)
             state["v2ray_nodes"] = res
@@ -364,6 +414,7 @@ def main_ui(page: ft.Page) -> None:
                     )
                 )
             page.update()
+
         threading.Thread(target=_worker, daemon=True).start()
 
     def _connect_v2ray_node(node: dict) -> None:
@@ -389,19 +440,14 @@ def main_ui(page: ft.Page) -> None:
                 status_txt.value = f"خطا: {ex}"
                 status_txt.color = pal.danger
                 page.update()
+
         threading.Thread(target=_worker, daemon=True).start()
 
     connect_btn.on_click = _connect_us
     race_btn.on_click = _do_race
     leak_btn.on_click = _run_leak_test
 
-    # --- Tabs ---
-    us_tab_content = ft.Column([
-        login_card,
-        race_btn,
-        nodes_col,
-    ], spacing=10)
-
+    us_tab_content = ft.Column([login_card, race_btn, nodes_col], spacing=10)
     v2_tab_content = ft.Column([
         v2_input,
         ft.ElevatedButton("تست و اتصال V2Ray", icon=ft.Icons.SEARCH, on_click=_probe_v2ray),

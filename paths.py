@@ -18,7 +18,7 @@ def _bootstrap_legacy_session(app_dir: Path) -> None:
     legacy = base / "GhodratVPN"
     if not legacy.exists():
         return
-    for fname in ("secrets.bin", "wg_keys.json"):
+    for fname in ("secrets.bin", "wg_keys.json", "api_domain.txt", "dns_cache.json"):
         src = legacy / fname
         dst = app_dir / fname
         if src.exists() and not dst.exists():
