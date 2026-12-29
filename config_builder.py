@@ -82,7 +82,7 @@ def _assemble_config(
             "mtu": TUN_MTU,
             "auto_route": True,
             "strict_route": True,
-            "stack": "mixed",
+            "stack": "gvisor",
         })
     else:
         inbounds.insert(0, {

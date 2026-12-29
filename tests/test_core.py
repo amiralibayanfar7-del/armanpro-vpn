@@ -39,10 +39,11 @@ class TestArmanProCore(unittest.TestCase):
         # Check DoH through proxy
         self.assertEqual(cfg["dns"]["servers"][0]["type"], "https")
         self.assertEqual(cfg["dns"]["servers"][0]["detour"], "proxy")
-        # Check TUN MTU and strict_route
+        # Check TUN MTU, gvisor stack, and strict_route
         tun = cfg["inbounds"][0]
         self.assertEqual(tun["type"], "tun")
         self.assertEqual(tun["mtu"], TUN_MTU)
+        self.assertEqual(tun["stack"], "gvisor")
         self.assertTrue(tun["strict_route"])
         # Check WG endpoint MTU
         ep = cfg["endpoints"][0]
