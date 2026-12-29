@@ -37,7 +37,7 @@ def _assemble_config(
     mode: str = "proxy",
     bypass_iran: bool = True,
     real_dns: list | None = None,
-    reject_udp_in_tun: bool = True,
+    reject_udp_in_tun: bool = False,
     endpoints: list | None = None,
 ) -> dict:
     if mode not in ("proxy", "tun"):
@@ -47,15 +47,12 @@ def _assemble_config(
     # 1. Block AAAA (IPv6) queries cleanly so IPv6 never leaks
     # 2. Route real DNS domains through encrypted DoH inside the tunnel
     # 3. Only .ir domains use local DNS if bypass_iran is enabled
-    # 4. In TUN mode, use FakeIP for instant zero-leak resolution
     dns_rules = [
         {"query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"},
         {"domain_suffix": real_dns or list(ALWAYS_REAL_DNS), "action": "route", "server": "dns-remote"},
     ]
     if bypass_iran:
         dns_rules.append({"domain_suffix": [".ir"], "action": "route", "server": "dns-local"})
-    if mode == "tun":
-        dns_rules.append({"query_type": ["A"], "action": "route", "server": "dns-fake", "rewrite_ttl": 60})
 
     rules = [{"action": "sniff"}]
     if mode == "tun":
@@ -101,8 +98,6 @@ def _assemble_config(
         {"type": "https", "tag": "dns-fallback", "server": "8.8.8.8", "detour": PROXY_TAG},
         {"type": "local", "tag": "dns-local"},
     ]
-    if mode == "tun":
-        dns_servers.append({"type": "fakeip", "tag": "dns-fake", "inet4_range": FAKE_IP_RANGE})
 
     cfg = {
         "log": {"level": "info", "timestamp": True, "output": log_path},
@@ -123,7 +118,7 @@ def _assemble_config(
         },
         "experimental": {
             "clash_api": {"external_controller": CLASH_API_ADDR},
-            "cache_file": {"enabled": True, "path": str(CACHE_DB), "store_fakeip": mode == "tun"},
+            "cache_file": {"enabled": True, "path": str(CACHE_DB), "store_fakeip": False},
         },
     }
     if endpoints:
